@@ -31,7 +31,7 @@ concurrency:
 jobs:
   updraft:
     name: fastlane android_updraft
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: development
     timeout-minutes: 45
 
