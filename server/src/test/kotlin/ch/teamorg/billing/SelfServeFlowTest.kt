@@ -163,4 +163,27 @@ class SelfServeFlowTest : IntegrationTestBase() {
         assertEquals(HttpStatusCode.BadRequest, res.status)
         assertEquals(0, fake.createdSubscriptions.size)
     }
+
+    private suspend fun io.ktor.client.HttpClient.createTeam(token: String, clubId: String): HttpResponse =
+        post("/clubs/$clubId/teams") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"Team A"}""")
+        }
+
+    @Test
+    fun `pending self-serve club blocks writes until billing is confirmed`() = withTeamorgTestApplication(stripeOverride) {
+        val client = createJsonClient()
+        val token = client.register("own6@x.ch")
+        val clubId = client.createClub(token, "VC Olten")
+
+        assertEquals(HttpStatusCode.PaymentRequired, client.createTeam(token, clubId).status)
+        // reads and billing endpoints stay available while pending
+        assertEquals(HttpStatusCode.OK, client.get("/clubs/$clubId") { bearerAuth(token) }.status)
+        assertEquals(HttpStatusCode.OK, client.get("/clubs/$clubId/billing") { bearerAuth(token) }.status)
+
+        assertEquals(HttpStatusCode.OK, client.confirm(token, clubId).status)
+
+        assertEquals(HttpStatusCode.Created, client.createTeam(token, clubId).status)
+    }
 }

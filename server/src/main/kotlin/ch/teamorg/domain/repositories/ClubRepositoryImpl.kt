@@ -182,9 +182,14 @@ class ClubRepositoryImpl : ClubRepository {
         TeamsTable.selectAll().where { (TeamsTable.clubId eq clubId) and (TeamsTable.archivedAt.isNull()) }.count().toInt()
     }
 
-    override suspend fun isFrozen(clubId: UUID): Boolean = transaction {
-        ClubsTable.selectAll().where { ClubsTable.id eq clubId }
-            .singleOrNull()?.get(ClubsTable.billingStatus) == "frozen"
+    override suspend fun findWriteBlock(clubId: UUID): ClubWriteBlock? = transaction {
+        val row = ClubsTable.selectAll().where { ClubsTable.id eq clubId }.singleOrNull()
+        when {
+            row == null -> null
+            row[ClubsTable.billingStatus] == "frozen" -> ClubWriteBlock.FROZEN
+            row[ClubsTable.status] == "pending" -> ClubWriteBlock.PENDING_SETUP
+            else -> null
+        }
     }
 
     private fun rowToClub(row: ResultRow) = Club(

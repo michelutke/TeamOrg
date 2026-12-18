@@ -1,6 +1,7 @@
 package ch.teamorg.middleware
 
 import ch.teamorg.domain.repositories.ClubRepository
+import ch.teamorg.domain.repositories.ClubWriteBlock
 import ch.teamorg.domain.repositories.EventRepository
 import ch.teamorg.domain.repositories.TeamRepository
 import io.ktor.http.*
@@ -50,15 +51,17 @@ suspend fun ApplicationCall.requireClubMember(clubId: UUID, clubRepository: Club
 }
 
 /**
- * Block mutating operations on clubs frozen for non-payment (billing_status = 'frozen').
+ * Block mutating operations on clubs frozen for non-payment (billing_status = 'frozen') and on
+ * self-serve clubs whose card setup is not confirmed yet (status = 'pending').
  * Reads and the billing endpoints themselves stay available so the owner can recover.
  */
 suspend fun ApplicationCall.requireClubWritable(clubId: UUID, clubRepository: ClubRepository): Boolean {
-    if (clubRepository.isFrozen(clubId)) {
-        respond(HttpStatusCode.PaymentRequired, "Club is frozen due to unpaid invoice")
-        return false
+    when (clubRepository.findWriteBlock(clubId)) {
+        ClubWriteBlock.FROZEN -> respond(HttpStatusCode.PaymentRequired, "Club is frozen due to unpaid invoice")
+        ClubWriteBlock.PENDING_SETUP -> respond(HttpStatusCode.PaymentRequired, "Club setup not completed: add a payment method")
+        null -> return true
     }
-    return true
+    return false
 }
 
 /**

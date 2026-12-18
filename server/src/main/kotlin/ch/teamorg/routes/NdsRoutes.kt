@@ -27,6 +27,7 @@ import ch.teamorg.infra.nds.RosterFileParser
 import ch.teamorg.mail.MailService
 import ch.teamorg.mail.buildInviteEmail
 import ch.teamorg.middleware.requireClubRole
+import ch.teamorg.middleware.requireClubWritable
 import ch.teamorg.middleware.requireTeamRole
 import io.ktor.http.*
 import io.ktor.http.content.*
@@ -294,6 +295,7 @@ fun Route.ndsRoutes() {
             val isClubManager = clubRepository.hasRole(callerId, clubId, "club_manager")
             val authorized = isClubManager || (requestedTeamId != null && teamRepository.hasRole(callerId, requestedTeamId, "coach"))
             if (!authorized) return@post call.respond(HttpStatusCode.Forbidden, "Keine Berechtigung für diesen Import")
+            if (!call.requireClubWritable(clubId, clubRepository)) return@post
 
             // Resolve the target team WITHOUT creating anything yet — team creation is deferred
             // until after all validation passes (see below), otherwise a request that ultimately
@@ -499,6 +501,8 @@ fun Route.ndsRoutes() {
 
             // Must at least be on the team.
             if (!call.requireTeamRole(teamId, "player", "coach", "club_manager", teamRepository = teamRepository)) return@patch
+            val memberClubId = teamRepository.getClubId(teamId)
+            if (memberClubId != null && !call.requireClubWritable(memberClubId, clubRepository)) return@patch
 
             val member = ndsRepository.getMember(memberId)
             if (member == null || member.teamId != teamId) {
@@ -537,6 +541,8 @@ fun Route.ndsRoutes() {
             val teamId = UUID.fromString(call.parameters["teamId"])
             val memberId = UUID.fromString(call.parameters["id"])
             if (!call.requireTeamRole(teamId, "coach", "club_manager", teamRepository = teamRepository)) return@post
+            val memberClubId = teamRepository.getClubId(teamId)
+            if (memberClubId != null && !call.requireClubWritable(memberClubId, clubRepository)) return@post
             val callerId = call.principal<JWTPrincipal>()?.payload?.subject?.let { UUID.fromString(it) }
                 ?: return@post call.respond(HttpStatusCode.Unauthorized, "Invalid token")
 
@@ -593,6 +599,8 @@ fun Route.ndsRoutes() {
             val teamId = UUID.fromString(call.parameters["teamId"])
             val memberId = UUID.fromString(call.parameters["id"])
             if (!call.requireTeamRole(teamId, "coach", "club_manager", teamRepository = teamRepository)) return@post
+            val memberClubId = teamRepository.getClubId(teamId)
+            if (memberClubId != null && !call.requireClubWritable(memberClubId, clubRepository)) return@post
             val member = ndsRepository.getMember(memberId)
             if (member == null || member.teamId != teamId)
                 return@post call.respond(HttpStatusCode.NotFound, "Mitglied nicht gefunden")
