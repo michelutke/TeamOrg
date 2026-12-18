@@ -36,12 +36,24 @@ import io.ktor.server.auth.jwt.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.utils.io.jvm.javaio.toInputStream
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import org.koin.ktor.ext.inject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
+
+private const val NDS_MAX_UPLOAD_BYTES: Int = 5 * 1024 * 1024
+// Total multipart cap handed to Ktor (exceeding it aborts the request, see StatusPages in Application.kt): /nds/parse accepts up to three files, plus headroom for boundaries and form fields.
+private const val NDS_MAX_MULTIPART_BYTES: Long = 3L * NDS_MAX_UPLOAD_BYTES + 64 * 1024
+private const val NDS_TOO_LARGE_MESSAGE: String = "Datei zu gross (max. 5 MB)"
+
+/** Reads the part body, reading at most the limit plus one byte. Returns null if it exceeds [NDS_MAX_UPLOAD_BYTES]. */
+private suspend fun PartData.FileItem.readBoundedBytes(): ByteArray? {
+    val bytes = provider().readRemaining((NDS_MAX_UPLOAD_BYTES + 1).toLong()).readByteArray()
+    return if (bytes.size > NDS_MAX_UPLOAD_BYTES) null else bytes
+}
 
 @Serializable
 data class NdsImportRequest(
@@ -117,8 +129,9 @@ fun Route.ndsRoutes() {
             var anwesenheitslisteBytes: ByteArray? = null
             var teilnehmendeBytes: ByteArray? = null
             var leiterBytes: ByteArray? = null
+            var tooLarge = false
 
-            call.receiveMultipart().forEachPart { part ->
+            call.receiveMultipart(NDS_MAX_MULTIPART_BYTES).forEachPart { part ->
                 when (part) {
                     is PartData.FormItem -> {
                         if (part.name == "teamId") {
@@ -130,8 +143,10 @@ fun Route.ndsRoutes() {
                         }
                     }
                     is PartData.FileItem -> {
-                        val bytes = part.provider().toInputStream().use { it.readBytes() }
-                        when (part.name) {
+                        val bytes = part.readBoundedBytes()
+                        if (bytes == null) {
+                            tooLarge = true
+                        } else when (part.name) {
                             "teilnehmende" -> teilnehmendeBytes = bytes
                             "leiter" -> leiterBytes = bytes
                             else -> if (anwesenheitslisteBytes == null) anwesenheitslisteBytes = bytes
@@ -142,6 +157,7 @@ fun Route.ndsRoutes() {
                 part.dispose()
             }
 
+            if (tooLarge) return@post call.respond(HttpStatusCode.PayloadTooLarge, NDS_TOO_LARGE_MESSAGE)
             if (teamIdInvalid) return@post call.respond(HttpStatusCode.BadRequest, "Ungültige teamId")
             if (anwesenheitslisteBytes == null && teilnehmendeBytes == null && leiterBytes == null) {
                 return@post call.respond(HttpStatusCode.BadRequest, "Keine Datei hochgeladen")
@@ -228,22 +244,27 @@ fun Route.ndsRoutes() {
 
             var persons: List<NdsMemberInput>? = null
             var parseError: String? = null
-            call.receiveMultipart().forEachPart { part ->
-                if (part is PartData.FileItem && persons == null && parseError == null) {
+            var tooLarge = false
+            call.receiveMultipart(NDS_MAX_MULTIPART_BYTES).forEachPart { part ->
+                if (part is PartData.FileItem && persons == null && parseError == null && !tooLarge) {
                     val name = part.originalFileName?.lowercase() ?: ""
-                    try {
-                        part.provider().toInputStream().use { stream ->
-                            persons = if (name.endsWith(".csv")) RosterFileParser.parseTeilnehmendeCsv(stream)
-                            else RosterFileParser.parseLeiterXlsx(stream)
+                    val bytes = part.readBoundedBytes()
+                    if (bytes == null) {
+                        tooLarge = true
+                    } else {
+                        try {
+                            persons = if (name.endsWith(".csv")) RosterFileParser.parseTeilnehmendeCsv(bytes.inputStream())
+                            else RosterFileParser.parseLeiterXlsx(bytes.inputStream())
+                        } catch (ex: NdsParseException) {
+                            parseError = ex.message ?: "Datei konnte nicht gelesen werden"
                         }
-                    } catch (ex: NdsParseException) {
-                        parseError = ex.message ?: "Datei konnte nicht gelesen werden"
                     }
                 }
                 part.dispose()
             }
 
             when {
+                tooLarge -> call.respond(HttpStatusCode.PayloadTooLarge, NDS_TOO_LARGE_MESSAGE)
                 parseError != null -> call.respond(HttpStatusCode.UnprocessableEntity, parseError)
                 persons == null -> call.respond(HttpStatusCode.BadRequest, "Keine Datei hochgeladen")
                 else -> call.respond(persons)
