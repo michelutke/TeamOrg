@@ -10,7 +10,13 @@ import java.util.concurrent.atomic.AtomicInteger
 class FakeStripeService : StripeService {
     val quantityUpdates = mutableListOf<Pair<String, Int>>()
     val createdSubscriptions = mutableListOf<Triple<String, Int, Long>>()
-    var nextSetupIntentStatus = SetupIntentStatus("succeeded", "pm_fake")
+    /** Customer id most recently created by this fake; the default SetupIntent belongs to it. */
+    var lastCustomerId: String? = null
+        private set
+    /** Overrides the default SetupIntent (succeeded, owned by [lastCustomerId]). */
+    var nextSetupIntentStatus: SetupIntentStatus? = null
+    /** When true, getSetupIntent returns null like Stripe's "no such setupintent". */
+    var setupIntentNotFound: Boolean = false
     private val subscriptionsByIdempotencyKey = mutableMapOf<String, String>()
 
     companion object {
@@ -20,9 +26,16 @@ class FakeStripeService : StripeService {
         private val counter = AtomicInteger(0)
     }
 
-    override fun createCustomer(email: String, name: String, clubId: UUID) = "cus_fake_${counter.incrementAndGet()}"
+    override fun createCustomer(email: String, name: String, clubId: UUID): String {
+        val id = "cus_fake_${counter.incrementAndGet()}"
+        lastCustomerId = id
+        return id
+    }
     override fun createSetupIntent(customerId: String) = SetupIntentResult("seti_fake_${counter.incrementAndGet()}", "seti_secret_fake")
-    override fun getSetupIntent(setupIntentId: String) = nextSetupIntentStatus
+    override fun getSetupIntent(setupIntentId: String): SetupIntentStatus? {
+        if (setupIntentNotFound) return null
+        return nextSetupIntentStatus ?: SetupIntentStatus("succeeded", "pm_fake", lastCustomerId)
+    }
     override fun getCard(paymentMethodId: String) = CardInfo("visa", "4242", 12, 2030)
     override fun setDefaultPaymentMethod(customerId: String, paymentMethodId: String) {}
     override fun createYearlySubscription(customerId: String, quantity: Int, anchorEpochSeconds: Long, idempotencyKey: String): String {

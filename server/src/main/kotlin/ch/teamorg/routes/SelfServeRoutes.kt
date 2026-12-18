@@ -106,6 +106,10 @@ fun Route.selfServeRoutes() {
                     ?: return@authenticateUser call.respond(HttpStatusCode.NotFound, "No billing record for club")
 
                 val si = stripeService.getSetupIntent(request.setupIntentId)
+                    ?: return@authenticateUser call.respond(HttpStatusCode.BadRequest, "Invalid setup intent")
+                if (si.customerId != billing.stripeCustomerId) {
+                    return@authenticateUser call.respond(HttpStatusCode.Forbidden, "Setup intent does not belong to this club")
+                }
                 if (si.status != "succeeded" || si.paymentMethodId == null) {
                     return@authenticateUser call.respond(HttpStatusCode.PaymentRequired, "Card setup not completed")
                 }

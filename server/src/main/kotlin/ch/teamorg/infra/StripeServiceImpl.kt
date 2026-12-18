@@ -1,6 +1,7 @@
 package ch.teamorg.infra
 
 import com.stripe.StripeClient
+import com.stripe.exception.InvalidRequestException
 import com.stripe.net.RequestOptions
 import com.stripe.net.Webhook
 import com.stripe.param.CustomerCreateParams
@@ -37,9 +38,13 @@ class StripeServiceImpl(
         return SetupIntentResult(si.id, si.clientSecret)
     }
 
-    override fun getSetupIntent(setupIntentId: String): SetupIntentStatus {
-        val si = client.setupIntents().retrieve(setupIntentId)
-        return SetupIntentStatus(si.status, si.paymentMethod)
+    override fun getSetupIntent(setupIntentId: String): SetupIntentStatus? {
+        val si = try {
+            client.setupIntents().retrieve(setupIntentId)
+        } catch (e: InvalidRequestException) {
+            return null
+        }
+        return SetupIntentStatus(si.status, si.paymentMethod, si.customer)
     }
 
     override fun getCard(paymentMethodId: String): CardInfo? {

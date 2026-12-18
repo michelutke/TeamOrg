@@ -110,12 +110,57 @@ class SelfServeFlowTest : IntegrationTestBase() {
             setBody("""{"kind":"club","name":"VC Thun","billingEmail":"own3@x.ch"}""")
         }
         val clubId = Json.parseToJsonElement(createRes.bodyAsText()).jsonObject["clubId"]!!.jsonPrimitive.content
-        fake.nextSetupIntentStatus = ch.teamorg.infra.SetupIntentStatus("requires_payment_method", null)
+        fake.nextSetupIntentStatus = ch.teamorg.infra.SetupIntentStatus("requires_payment_method", null, fake.lastCustomerId)
         val res = client.post("/clubs/$clubId/billing/confirm") {
             bearerAuth(token)
             contentType(ContentType.Application.Json)
             setBody("""{"setupIntentId":"seti_fake_1"}""")
         }
         assertEquals(HttpStatusCode.PaymentRequired, res.status)
+    }
+
+    private suspend fun io.ktor.client.HttpClient.createClub(token: String, name: String): String {
+        val createRes = post("/clubs/self-serve") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"kind":"club","name":"$name","billingEmail":"billing@x.ch"}""")
+        }
+        val clubId = Json.parseToJsonElement(createRes.bodyAsText()).jsonObject["clubId"]!!.jsonPrimitive.content
+        return clubId
+    }
+
+    private suspend fun io.ktor.client.HttpClient.confirm(token: String, clubId: String): HttpResponse =
+        post("/clubs/$clubId/billing/confirm") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"setupIntentId":"seti_any"}""")
+        }
+
+    @Test
+    fun `confirm with setup intent of foreign customer returns 403 and does not subscribe`() = withTeamorgTestApplication(stripeOverride) {
+        val client = createJsonClient()
+        val token = client.register("own4@x.ch")
+        val clubId = client.createClub(token, "VC Biel")
+        fake.nextSetupIntentStatus = ch.teamorg.infra.SetupIntentStatus("succeeded", "pm_fake", "cus_someone_else")
+
+        val res = client.confirm(token, clubId)
+
+        assertEquals(HttpStatusCode.Forbidden, res.status)
+        assertEquals(0, fake.createdSubscriptions.size)
+        val billingRes = client.get("/clubs/$clubId/billing") { bearerAuth(token) }
+        assertNull(Json.parseToJsonElement(billingRes.bodyAsText()).jsonObject["cardLast4"]?.takeUnless { it is JsonNull })
+    }
+
+    @Test
+    fun `confirm with unknown setup intent returns 400`() = withTeamorgTestApplication(stripeOverride) {
+        val client = createJsonClient()
+        val token = client.register("own5@x.ch")
+        val clubId = client.createClub(token, "VC Zug")
+        fake.setupIntentNotFound = true
+
+        val res = client.confirm(token, clubId)
+
+        assertEquals(HttpStatusCode.BadRequest, res.status)
+        assertEquals(0, fake.createdSubscriptions.size)
     }
 }
