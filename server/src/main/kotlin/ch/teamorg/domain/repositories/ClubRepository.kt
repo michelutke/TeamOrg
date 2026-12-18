@@ -5,6 +5,9 @@ import ch.teamorg.domain.models.ClubUser
 import ch.teamorg.domain.models.Team
 import java.util.UUID
 
+/** Why mutating operations on a club are currently refused. */
+enum class ClubWriteBlock { FROZEN, PENDING_SETUP }
+
 interface ClubRepository {
     suspend fun create(name: String, sportType: String, location: String?, creatorUserId: UUID): Club
     suspend fun findById(id: UUID): Club?
@@ -19,5 +22,5 @@ interface ClubRepository {
     suspend fun setStatus(clubId: UUID, status: String)
     suspend fun setKind(clubId: UUID, kind: String)
     suspend fun countActiveTeams(clubId: UUID): Int
-    suspend fun isFrozen(clubId: UUID): Boolean
+    suspend fun findWriteBlock(clubId: UUID): ClubWriteBlock?
 }

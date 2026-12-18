@@ -1,11 +1,13 @@
 import { dev } from '$app/environment';
 import { env } from '$env/dynamic/public';
-import { getSession, getToken } from '$lib/server/auth';
+import { getSession, getSessionForToken, getToken } from '$lib/server/auth';
 import {
 	getImpersonationState,
 	endImpersonation,
+	clearImpersonationCookies,
 	ORIGINAL_TOKEN_COOKIE
 } from '$lib/server/impersonation';
+import { isGenuineImpersonation } from '$lib/server/impersonation-guard';
 import * as Sentry from '@sentry/sveltekit';
 import { sequence } from '@sveltejs/kit/hooks';
 import type { Handle } from '@sveltejs/kit';
@@ -15,7 +17,19 @@ const appHandle: Handle = async ({ event, resolve }) => {
 	event.locals.user = user ?? undefined;
 	event.locals.token = getToken(event.cookies) ?? undefined;
 
-	const impersonation = getImpersonationState(event.cookies);
+	let impersonation = getImpersonationState(event.cookies);
+	if (
+		impersonation.active &&
+		!(await isGenuineImpersonation(
+			impersonation,
+			event.cookies.get(ORIGINAL_TOKEN_COOKIE),
+			getSessionForToken
+		))
+	) {
+		// Forged or stale cookie: drop it, keep the current session untouched
+		clearImpersonationCookies(event.cookies);
+		impersonation = { active: false };
+	}
 	if (impersonation.active && impersonation.expiresAt && Date.now() > impersonation.expiresAt) {
 		await endImpersonation(event.cookies);
 		// Re-get session with original token

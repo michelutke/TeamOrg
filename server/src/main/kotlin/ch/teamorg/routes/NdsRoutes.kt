@@ -27,6 +27,7 @@ import ch.teamorg.infra.nds.RosterFileParser
 import ch.teamorg.mail.MailService
 import ch.teamorg.mail.buildInviteEmail
 import ch.teamorg.middleware.requireClubRole
+import ch.teamorg.middleware.requireClubWritable
 import ch.teamorg.middleware.requireTeamRole
 import io.ktor.http.*
 import io.ktor.http.content.*
@@ -36,12 +37,35 @@ import io.ktor.server.auth.jwt.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.utils.io.jvm.javaio.toInputStream
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import org.koin.ktor.ext.inject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
+
+private const val NDS_MAX_UPLOAD_BYTES: Int = 5 * 1024 * 1024
+// receiveMultipart(formFieldLimit) caps each part, not the request. Headroom lets the bounded read see limit + 1 byte.
+// Exceeding it aborts the request with an IOException that StatusPages maps to 413 (see Application.kt).
+private const val NDS_MAX_PART_BYTES: Long = NDS_MAX_UPLOAD_BYTES + 64L * 1024
+// Total request cap, checked against Content-Length when known: /nds/parse accepts up to three files, plus headroom for boundaries and form fields.
+private const val NDS_MAX_REQUEST_BYTES: Long = 3L * NDS_MAX_UPLOAD_BYTES + 64 * 1024
+private const val NDS_TOO_LARGE_MESSAGE: String = "Datei zu gross (max. 5 MB)"
+
+/** Reads the part body, reading at most the limit plus one byte. Returns null if it exceeds [NDS_MAX_UPLOAD_BYTES]. */
+private suspend fun PartData.FileItem.readBoundedBytes(): ByteArray? {
+    val bytes = provider().readRemaining((NDS_MAX_UPLOAD_BYTES + 1).toLong()).readByteArray()
+    return if (bytes.size > NDS_MAX_UPLOAD_BYTES) null else bytes
+}
+
+/** Responds 413 and returns true if the declared request size already exceeds the total NDS upload cap. */
+private suspend fun ApplicationCall.rejectOversizeRequest(): Boolean {
+    val declaredLength = request.contentLength() ?: return false
+    if (declaredLength <= NDS_MAX_REQUEST_BYTES) return false
+    respond(HttpStatusCode.PayloadTooLarge, NDS_TOO_LARGE_MESSAGE)
+    return true
+}
 
 @Serializable
 data class NdsImportRequest(
@@ -117,8 +141,10 @@ fun Route.ndsRoutes() {
             var anwesenheitslisteBytes: ByteArray? = null
             var teilnehmendeBytes: ByteArray? = null
             var leiterBytes: ByteArray? = null
+            var tooLarge = false
 
-            call.receiveMultipart().forEachPart { part ->
+            if (call.rejectOversizeRequest()) return@post
+            call.receiveMultipart(NDS_MAX_PART_BYTES).forEachPart { part ->
                 when (part) {
                     is PartData.FormItem -> {
                         if (part.name == "teamId") {
@@ -130,8 +156,10 @@ fun Route.ndsRoutes() {
                         }
                     }
                     is PartData.FileItem -> {
-                        val bytes = part.provider().toInputStream().use { it.readBytes() }
-                        when (part.name) {
+                        val bytes = part.readBoundedBytes()
+                        if (bytes == null) {
+                            tooLarge = true
+                        } else when (part.name) {
                             "teilnehmende" -> teilnehmendeBytes = bytes
                             "leiter" -> leiterBytes = bytes
                             else -> if (anwesenheitslisteBytes == null) anwesenheitslisteBytes = bytes
@@ -142,6 +170,7 @@ fun Route.ndsRoutes() {
                 part.dispose()
             }
 
+            if (tooLarge) return@post call.respond(HttpStatusCode.PayloadTooLarge, NDS_TOO_LARGE_MESSAGE)
             if (teamIdInvalid) return@post call.respond(HttpStatusCode.BadRequest, "Ungültige teamId")
             if (anwesenheitslisteBytes == null && teilnehmendeBytes == null && leiterBytes == null) {
                 return@post call.respond(HttpStatusCode.BadRequest, "Keine Datei hochgeladen")
@@ -228,22 +257,28 @@ fun Route.ndsRoutes() {
 
             var persons: List<NdsMemberInput>? = null
             var parseError: String? = null
-            call.receiveMultipart().forEachPart { part ->
-                if (part is PartData.FileItem && persons == null && parseError == null) {
+            var tooLarge = false
+            if (call.rejectOversizeRequest()) return@post
+            call.receiveMultipart(NDS_MAX_PART_BYTES).forEachPart { part ->
+                if (part is PartData.FileItem && persons == null && parseError == null && !tooLarge) {
                     val name = part.originalFileName?.lowercase() ?: ""
-                    try {
-                        part.provider().toInputStream().use { stream ->
-                            persons = if (name.endsWith(".csv")) RosterFileParser.parseTeilnehmendeCsv(stream)
-                            else RosterFileParser.parseLeiterXlsx(stream)
+                    val bytes = part.readBoundedBytes()
+                    if (bytes == null) {
+                        tooLarge = true
+                    } else {
+                        try {
+                            persons = if (name.endsWith(".csv")) RosterFileParser.parseTeilnehmendeCsv(bytes.inputStream())
+                            else RosterFileParser.parseLeiterXlsx(bytes.inputStream())
+                        } catch (ex: NdsParseException) {
+                            parseError = ex.message ?: "Datei konnte nicht gelesen werden"
                         }
-                    } catch (ex: NdsParseException) {
-                        parseError = ex.message ?: "Datei konnte nicht gelesen werden"
                     }
                 }
                 part.dispose()
             }
 
             when {
+                tooLarge -> call.respond(HttpStatusCode.PayloadTooLarge, NDS_TOO_LARGE_MESSAGE)
                 parseError != null -> call.respond(HttpStatusCode.UnprocessableEntity, parseError)
                 persons == null -> call.respond(HttpStatusCode.BadRequest, "Keine Datei hochgeladen")
                 else -> call.respond(persons)
@@ -273,6 +308,7 @@ fun Route.ndsRoutes() {
             val isClubManager = clubRepository.hasRole(callerId, clubId, "club_manager")
             val authorized = isClubManager || (requestedTeamId != null && teamRepository.hasRole(callerId, requestedTeamId, "coach"))
             if (!authorized) return@post call.respond(HttpStatusCode.Forbidden, "Keine Berechtigung für diesen Import")
+            if (!call.requireClubWritable(clubId, clubRepository)) return@post
 
             // Resolve the target team WITHOUT creating anything yet — team creation is deferred
             // until after all validation passes (see below), otherwise a request that ultimately
@@ -478,6 +514,8 @@ fun Route.ndsRoutes() {
 
             // Must at least be on the team.
             if (!call.requireTeamRole(teamId, "player", "coach", "club_manager", teamRepository = teamRepository)) return@patch
+            val memberClubId = teamRepository.getClubId(teamId)
+            if (memberClubId != null && !call.requireClubWritable(memberClubId, clubRepository)) return@patch
 
             val member = ndsRepository.getMember(memberId)
             if (member == null || member.teamId != teamId) {
@@ -516,6 +554,8 @@ fun Route.ndsRoutes() {
             val teamId = UUID.fromString(call.parameters["teamId"])
             val memberId = UUID.fromString(call.parameters["id"])
             if (!call.requireTeamRole(teamId, "coach", "club_manager", teamRepository = teamRepository)) return@post
+            val memberClubId = teamRepository.getClubId(teamId)
+            if (memberClubId != null && !call.requireClubWritable(memberClubId, clubRepository)) return@post
             val callerId = call.principal<JWTPrincipal>()?.payload?.subject?.let { UUID.fromString(it) }
                 ?: return@post call.respond(HttpStatusCode.Unauthorized, "Invalid token")
 
@@ -572,6 +612,8 @@ fun Route.ndsRoutes() {
             val teamId = UUID.fromString(call.parameters["teamId"])
             val memberId = UUID.fromString(call.parameters["id"])
             if (!call.requireTeamRole(teamId, "coach", "club_manager", teamRepository = teamRepository)) return@post
+            val memberClubId = teamRepository.getClubId(teamId)
+            if (memberClubId != null && !call.requireClubWritable(memberClubId, clubRepository)) return@post
             val member = ndsRepository.getMember(memberId)
             if (member == null || member.teamId != teamId)
                 return@post call.respond(HttpStatusCode.NotFound, "Mitglied nicht gefunden")

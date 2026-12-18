@@ -8,6 +8,7 @@ import ch.teamorg.infra.InvalidApiKeyException
 import ch.teamorg.infra.SVTeam
 import ch.teamorg.infra.SwissVolleyClient
 import ch.teamorg.middleware.requireClubRole
+import ch.teamorg.middleware.requireClubWritable
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -61,6 +62,7 @@ fun Route.integrationRoutes() {
             post {
                 val clubId = UUID.fromString(call.parameters["clubId"])
                 if (!call.requireClubRole(clubId, "club_manager", clubRepository)) return@post
+                if (!call.requireClubWritable(clubId, clubRepository)) return@post
 
                 val request = call.receive<SwissVolleyImportRequest>()
 
@@ -116,6 +118,7 @@ fun Route.integrationRoutes() {
             put {
                 val clubId = UUID.fromString(call.parameters["clubId"])
                 if (!call.requireClubRole(clubId, "club_manager", clubRepository)) return@put
+                if (!call.requireClubWritable(clubId, clubRepository)) return@put
 
                 val request = call.receive<SwissVolleyKeyRequest>()
                 if (request.apiKey.isBlank()) {

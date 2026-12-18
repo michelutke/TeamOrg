@@ -18,6 +18,7 @@
 	const targetKind = $derived(data.billing.kind === 'team' ? 'club' : 'team');
 	const convertLabel = $derived(data.billing.kind === 'team' ? b.convertToClub : b.convertToTeam);
 	const clubId = page.params.clubId;
+	const isPending = $derived(data.club.status === 'pending');
 
 	let showCardForm = $state(false);
 	let clientSecret = $state<string | null>(null);
@@ -117,12 +118,19 @@
 	<div class="flex items-center gap-3">
 		<h1 class="font-display text-[30px] font-extrabold text-on-surface">{b.title}</h1>
 		<span
-			class="rounded-full px-3 py-1 text-[12px] font-semibold {statusStyles[data.billing.billingStatus] ??
-				statusStyles.active}"
+			class="rounded-full px-3 py-1 text-[12px] font-semibold {isPending
+				? statusStyles.past_due
+				: (statusStyles[data.billing.billingStatus] ?? statusStyles.active)}"
 		>
-			{statusLabels[data.billing.billingStatus] ?? b.statusActive}
+			{isPending ? b.statusPending : (statusLabels[data.billing.billingStatus] ?? b.statusActive)}
 		</span>
 	</div>
+
+	{#if isPending}
+		<div class="rounded-2xl bg-[#FFF3CD] px-4 py-3 text-[13px] font-medium text-[#7A5B00]">
+			{b.pendingBanner}
+		</div>
+	{/if}
 
 	{#if converted === 'club'}
 		<div class="rounded-2xl bg-success-container px-4 py-3 text-[13px] font-medium text-success">
@@ -198,7 +206,7 @@
 					type="submit"
 					class="cursor-pointer rounded-full border-none bg-primary px-6 py-3 text-[14px] font-bold text-on-primary hover:opacity-90"
 				>
-					{b.updateCard}
+					{isPending ? b.addCard : b.updateCard}
 				</button>
 			</form>
 		{/if}

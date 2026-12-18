@@ -14,7 +14,7 @@ interface Club {
 	billingMode: 'stripe' | 'manual' | 'free';
 }
 
-export const load: LayoutServerLoad = async ({ params, locals, cookies }) => {
+export const load: LayoutServerLoad = async ({ params, locals, cookies, url }) => {
 	if (!locals.user) throw redirect(302, '/login');
 
 	const { clubId } = params;
@@ -26,6 +26,13 @@ export const load: LayoutServerLoad = async ({ params, locals, cookies }) => {
 	}
 
 	const club = await apiGet<Club>(`/clubs/${clubId}`, locals.token!);
+
+	// Clubs whose card was never confirmed may only reach the billing page to finish setup
+	const billingPath = `/manage/${clubId}/billing`;
+	const onBillingPage = url.pathname === billingPath || url.pathname === `${billingPath}/`;
+	if (club.status === 'pending' && !onBillingPage) {
+		throw redirect(303, billingPath);
+	}
 
 	const lang = resolveLocale(cookies.get('lang'));
 
