@@ -131,6 +131,10 @@ fun Route.selfServeRoutes() {
                     // recovery from frozen/past_due happens exclusively via the invoice.paid Stripe
                     // webhook, not via re-confirming card setup.
                     billingRepository.activate(clubId, null, card)
+                    // Heals a first confirm that crashed after activate() but before setStatus().
+                    if (clubRepository.findById(clubId)?.status == "pending") {
+                        clubRepository.setStatus(clubId, "active")
+                    }
                 }
                 call.respond(HttpStatusCode.OK, BillingConfirmResponse("active"))
             }

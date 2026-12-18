@@ -5,7 +5,11 @@ import ch.teamorg.test.IntegrationTestBase
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import ch.teamorg.db.tables.ClubsTable
 import kotlinx.serialization.json.*
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import java.util.UUID
 import org.koin.dsl.module
 import kotlin.test.*
 
@@ -185,5 +189,63 @@ class SelfServeFlowTest : IntegrationTestBase() {
         assertEquals(HttpStatusCode.OK, client.confirm(token, clubId).status)
 
         assertEquals(HttpStatusCode.Created, client.createTeam(token, clubId).status)
+    }
+
+    @Test
+    fun `get club returns pending status for unconfirmed self-serve club`() = withTeamorgTestApplication(stripeOverride) {
+        val client = createJsonClient()
+        val token = client.register("own7@x.ch")
+        val clubId = client.createClub(token, "VC Zug")
+
+        val body = Json.parseToJsonElement(client.get("/clubs/$clubId") { bearerAuth(token) }.bodyAsText()).jsonObject
+        assertEquals("pending", body["status"]!!.jsonPrimitive.content)
+
+        assertEquals(HttpStatusCode.OK, client.confirm(token, clubId).status)
+
+        val after = Json.parseToJsonElement(client.get("/clubs/$clubId") { bearerAuth(token) }.bodyAsText()).jsonObject
+        assertEquals("active", after["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `re-confirm heals club left pending after subscription was persisted`() = withTeamorgTestApplication(stripeOverride) {
+        val client = createJsonClient()
+        val token = client.register("own8@x.ch")
+        val clubId = client.createClub(token, "VC Baar")
+        assertEquals(HttpStatusCode.OK, client.confirm(token, clubId).status)
+        // Simulate a crash between billingRepository.activate and clubRepository.setStatus.
+        transaction {
+            ClubsTable.update({ ClubsTable.id eq UUID.fromString(clubId) }) { it[status] = "pending" }
+        }
+        assertEquals(HttpStatusCode.PaymentRequired, client.createTeam(token, clubId).status)
+
+        assertEquals(HttpStatusCode.OK, client.confirm(token, clubId).status)
+
+        val body = Json.parseToJsonElement(client.get("/clubs/$clubId") { bearerAuth(token) }.bodyAsText()).jsonObject
+        assertEquals("active", body["status"]!!.jsonPrimitive.content)
+        assertEquals(HttpStatusCode.Created, client.createTeam(token, clubId).status)
+    }
+
+    @Test
+    fun `pending club blocks swissvolley import and key upload but not key removal`() = withTeamorgTestApplication(stripeOverride) {
+        val client = createJsonClient()
+        val token = client.register("own9@x.ch")
+        val clubId = client.createClub(token, "VC Sursee")
+
+        val importRes = client.post("/clubs/$clubId/teams/import") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"svTeamIds":[1]}""")
+        }
+        assertEquals(HttpStatusCode.PaymentRequired, importRes.status)
+
+        val putRes = client.put("/clubs/$clubId/integrations/swissvolley") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"apiKey":"k"}""")
+        }
+        assertEquals(HttpStatusCode.PaymentRequired, putRes.status)
+
+        val deleteRes = client.delete("/clubs/$clubId/integrations/swissvolley") { bearerAuth(token) }
+        assertEquals(HttpStatusCode.NoContent, deleteRes.status)
     }
 }

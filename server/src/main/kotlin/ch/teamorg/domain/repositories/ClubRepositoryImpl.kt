@@ -200,6 +200,7 @@ class ClubRepositoryImpl : ClubRepository {
         logoUrl = row[ClubsTable.logoPath],
         billingStatus = row[ClubsTable.billingStatus],
         billingMode = row[ClubsTable.billingMode],
+        status = row[ClubsTable.status],
         createdAt = row[ClubsTable.createdAt].toString(),
         updatedAt = row[ClubsTable.updatedAt].toString()
     )
