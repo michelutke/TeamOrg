@@ -173,14 +173,19 @@ export async function register(
 	return { success: true, user, token: data.token };
 }
 
-export async function getSession(cookies: Cookies): Promise<UserInfo | null> {
-	const token = readToken(cookies);
-	if (!token) return null;
+/** Resolves a raw token to its user, or null when the token is invalid or the API is unreachable. */
+export async function getSessionForToken(token: string): Promise<UserInfo | null> {
 	try {
 		return await resolveUser(token);
 	} catch {
 		return null;
 	}
+}
+
+export async function getSession(cookies: Cookies): Promise<UserInfo | null> {
+	const token = readToken(cookies);
+	if (!token) return null;
+	return getSessionForToken(token);
 }
 
 export function getToken(cookies: Cookies): string | null {

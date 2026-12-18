@@ -113,8 +113,7 @@ export async function endImpersonation(cookies: Cookies): Promise<void> {
 	}
 
 	// Clean up impersonation cookies
-	cookies.delete(IMPERSONATION_COOKIE, { path: '/' });
-	cookies.delete(ORIGINAL_TOKEN_COOKIE, { path: '/' });
+	clearImpersonationCookies(cookies);
 }
 
 export function getImpersonationState(cookies: Cookies): ImpersonationState {
@@ -131,4 +130,10 @@ export function getImpersonationState(cookies: Cookies): ImpersonationState {
 	} catch {
 		return { active: false };
 	}
+}
+
+/** Drops impersonation cookies without touching the session cookie. */
+export function clearImpersonationCookies(cookies: Cookies): void {
+	cookies.delete(IMPERSONATION_COOKIE, { path: '/' });
+	cookies.delete(ORIGINAL_TOKEN_COOKIE, { path: '/' });
 }
