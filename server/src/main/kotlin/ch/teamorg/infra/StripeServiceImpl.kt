@@ -9,6 +9,7 @@ import com.stripe.param.CustomerUpdateParams
 import com.stripe.param.SetupIntentCreateParams
 import com.stripe.param.SubscriptionCreateParams
 import com.stripe.param.SubscriptionItemUpdateParams
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 class StripeServiceImpl(
@@ -16,6 +17,7 @@ class StripeServiceImpl(
     private val webhookSecret: String,
     private val priceId: String,
 ) : StripeService {
+    private val logger = LoggerFactory.getLogger(javaClass)
     private val client = StripeClient(secretKey)
 
     override fun createCustomer(email: String, name: String, clubId: UUID): String =
@@ -42,6 +44,7 @@ class StripeServiceImpl(
         val si = try {
             client.setupIntents().retrieve(setupIntentId)
         } catch (e: InvalidRequestException) {
+            logger.warn("Stripe rejected setup intent lookup: setupIntentId={} code={}", setupIntentId, e.code)
             return null
         }
         return SetupIntentStatus(si.status, si.paymentMethod, si.customer)
