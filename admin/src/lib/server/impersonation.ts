@@ -1,10 +1,15 @@
 import { dev } from '$app/environment';
 import type { Cookies } from '@sveltejs/kit';
 import { SESSION_COOKIE, LEGACY_SESSION_COOKIE } from './auth';
+import {
+	IMPERSONATION_COOKIE,
+	ORIGINAL_TOKEN_COOKIE,
+	clearImpersonationCookies
+} from './impersonation-cookies';
+
+export { ORIGINAL_TOKEN_COOKIE, clearImpersonationCookies };
 
 const API_BASE = process.env.API_URL || 'http://localhost:8080';
-const IMPERSONATION_COOKIE = 'admin_impersonation';
-export const ORIGINAL_TOKEN_COOKIE = 'to_session_original';
 
 interface ImpersonationResponse {
 	token: string;
@@ -130,10 +135,4 @@ export function getImpersonationState(cookies: Cookies): ImpersonationState {
 	} catch {
 		return { active: false };
 	}
-}
-
-/** Drops impersonation cookies without touching the session cookie. */
-export function clearImpersonationCookies(cookies: Cookies): void {
-	cookies.delete(IMPERSONATION_COOKIE, { path: '/' });
-	cookies.delete(ORIGINAL_TOKEN_COOKIE, { path: '/' });
 }
