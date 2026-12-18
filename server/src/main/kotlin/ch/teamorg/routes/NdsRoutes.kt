@@ -46,14 +46,25 @@ import java.time.LocalTime
 import java.util.UUID
 
 private const val NDS_MAX_UPLOAD_BYTES: Int = 5 * 1024 * 1024
-// Total multipart cap handed to Ktor (exceeding it aborts the request, see StatusPages in Application.kt): /nds/parse accepts up to three files, plus headroom for boundaries and form fields.
-private const val NDS_MAX_MULTIPART_BYTES: Long = 3L * NDS_MAX_UPLOAD_BYTES + 64 * 1024
+// receiveMultipart(formFieldLimit) caps each part, not the request. Headroom lets the bounded read see limit + 1 byte.
+// Exceeding it aborts the request with an IOException that StatusPages maps to 413 (see Application.kt).
+private const val NDS_MAX_PART_BYTES: Long = NDS_MAX_UPLOAD_BYTES + 64L * 1024
+// Total request cap, checked against Content-Length when known: /nds/parse accepts up to three files, plus headroom for boundaries and form fields.
+private const val NDS_MAX_REQUEST_BYTES: Long = 3L * NDS_MAX_UPLOAD_BYTES + 64 * 1024
 private const val NDS_TOO_LARGE_MESSAGE: String = "Datei zu gross (max. 5 MB)"
 
 /** Reads the part body, reading at most the limit plus one byte. Returns null if it exceeds [NDS_MAX_UPLOAD_BYTES]. */
 private suspend fun PartData.FileItem.readBoundedBytes(): ByteArray? {
     val bytes = provider().readRemaining((NDS_MAX_UPLOAD_BYTES + 1).toLong()).readByteArray()
     return if (bytes.size > NDS_MAX_UPLOAD_BYTES) null else bytes
+}
+
+/** Responds 413 and returns true if the declared request size already exceeds the total NDS upload cap. */
+private suspend fun ApplicationCall.rejectOversizeRequest(): Boolean {
+    val declaredLength = request.contentLength() ?: return false
+    if (declaredLength <= NDS_MAX_REQUEST_BYTES) return false
+    respond(HttpStatusCode.PayloadTooLarge, NDS_TOO_LARGE_MESSAGE)
+    return true
 }
 
 @Serializable
@@ -132,7 +143,8 @@ fun Route.ndsRoutes() {
             var leiterBytes: ByteArray? = null
             var tooLarge = false
 
-            call.receiveMultipart(NDS_MAX_MULTIPART_BYTES).forEachPart { part ->
+            if (call.rejectOversizeRequest()) return@post
+            call.receiveMultipart(NDS_MAX_PART_BYTES).forEachPart { part ->
                 when (part) {
                     is PartData.FormItem -> {
                         if (part.name == "teamId") {
@@ -246,7 +258,8 @@ fun Route.ndsRoutes() {
             var persons: List<NdsMemberInput>? = null
             var parseError: String? = null
             var tooLarge = false
-            call.receiveMultipart(NDS_MAX_MULTIPART_BYTES).forEachPart { part ->
+            if (call.rejectOversizeRequest()) return@post
+            call.receiveMultipart(NDS_MAX_PART_BYTES).forEachPart { part ->
                 if (part is PartData.FileItem && persons == null && parseError == null && !tooLarge) {
                     val name = part.originalFileName?.lowercase() ?: ""
                     val bytes = part.readBoundedBytes()
