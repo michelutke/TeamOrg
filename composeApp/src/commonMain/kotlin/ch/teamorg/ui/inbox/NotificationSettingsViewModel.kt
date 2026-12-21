@@ -36,10 +36,13 @@ class NotificationSettingsViewModel(
 
     private val debounceJobs = mutableMapOf<Pair<String, String>, Job>()
 
-    init {
-        loadTeams()
-    }
-
+    /**
+     * Loads the caller's teams and the settings of the selected team.
+     *
+     * Not called from init: the screen's ViewModel outlives a single visit, so the screen calls
+     * this every time it is opened. That way a team joined since the last visit shows up without
+     * an app restart. The current team stays selected when the caller is still a member of it.
+     */
     fun loadTeams() {
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, error = null) }
@@ -61,14 +64,16 @@ class NotificationSettingsViewModel(
                             isCoach = role.role == "coach"
                         )
                     }
-                    val firstTeamId = teams.firstOrNull()?.teamId
+                    val previousTeamId = _state.value.selectedTeamId
+                    val selectedTeamId = teams.firstOrNull { it.teamId == previousTeamId }?.teamId
+                        ?: teams.firstOrNull()?.teamId
                     val isCoach = roles.teamRoles.any { it.role == "coach" } ||
                         roles.clubRoles.any { it.role == "club_manager" }
-                    _state.update { it.copy(teams = teams, selectedTeamId = firstTeamId, isCoach = isCoach) }
-                    if (firstTeamId != null) {
-                        loadSettings(firstTeamId)
+                    _state.update { it.copy(teams = teams, selectedTeamId = selectedTeamId, isCoach = isCoach) }
+                    if (selectedTeamId != null) {
+                        loadSettings(selectedTeamId)
                     } else {
-                        _state.update { it.copy(isLoading = false) }
+                        _state.update { it.copy(settings = null, isLoading = false) }
                     }
                 }
                 .onFailure { e ->
@@ -79,7 +84,7 @@ class NotificationSettingsViewModel(
 
     fun loadSettings(teamId: String) {
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true) }
+            _state.update { it.copy(isLoading = true, error = null) }
             notificationRepository.getSettings(teamId)
                 .onSuccess { settings ->
                     _state.update { it.copy(settings = settings, isLoading = false) }

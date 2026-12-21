@@ -31,6 +31,7 @@ class FakeTeamRepository : TeamRepository {
         linkNdsMemberResult = LinkMemberResult.Success
         duplicateSuggestionsResult = Result.success(emptyList())
         linkNdsMemberCalls.clear()
+        getMyRolesCalls = 0
     }
 
     override suspend fun getTeamRoster(teamId: String): Result<List<TeamMember>> {
@@ -65,7 +66,12 @@ class FakeTeamRepository : TeamRepository {
     var removeSubGroupMemberResult: Result<Unit> = Result.success(Unit)
     var uploadAvatarResult: Result<Unit> = Result.success(Unit)
 
-    override suspend fun getMyRoles(): Result<UserRoles> = getMyRolesResult
+    var getMyRolesCalls = 0
+
+    override suspend fun getMyRoles(): Result<UserRoles> {
+        getMyRolesCalls++
+        return getMyRolesResult
+    }
 
     override suspend fun updateMemberRole(teamId: String, userId: String, role: String): Result<TeamMember> = updateMemberRoleResult
 
