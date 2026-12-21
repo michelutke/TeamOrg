@@ -44,6 +44,8 @@ class NotificationSettingsViewModelTest {
 
     private fun makeViewModel() = NotificationSettingsViewModel(notificationRepo, teamRepo, clubRepo)
 
+    private fun makeLoadedViewModel() = makeViewModel().also { it.loadTeams() }
+
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -59,13 +61,13 @@ class NotificationSettingsViewModelTest {
     // region load
 
     @Test
-    fun init_loadsTeamsWithNamesAndSelectsFirstTeamSettings() = runTest(testDispatcher) {
+    fun loadTeams_loadsTeamsWithNamesAndSelectsFirstTeamSettings() = runTest(testDispatcher) {
         givenRoles(
             TeamRoleEntry("t1", "c1", "player"),
             TeamRoleEntry("t2", "c1", "coach")
         )
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         val state = vm.state.value
         state.teams.map { it.teamName } shouldBe listOf("Name t1", "Name t2")
@@ -78,41 +80,41 @@ class NotificationSettingsViewModelTest {
     }
 
     @Test
-    fun init_playerOnly_isNotCoach() = runTest(testDispatcher) {
+    fun loadTeams_playerOnly_isNotCoach() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.state.value.isCoach shouldBe false
     }
 
     @Test
-    fun init_clubManagerWithoutTeamCoachRole_isCoach() = runTest(testDispatcher) {
+    fun loadTeams_clubManagerWithoutTeamCoachRole_isCoach() = runTest(testDispatcher) {
         givenRoles(
             TeamRoleEntry("t1", "c1", "player"),
             clubRoles = listOf(ClubRoleEntry("c1", "club_manager"))
         )
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.state.value.isCoach shouldBe true
     }
 
     @Test
-    fun init_clubTeamsLookupFails_fallsBackToTeamIdAsName() = runTest(testDispatcher) {
+    fun loadTeams_clubTeamsLookupFails_fallsBackToTeamIdAsName() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
         clubRepo.getClubTeamsResult = Result.failure(RuntimeException("offline"))
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.state.value.teams.single().teamName shouldBe "t1"
     }
 
     @Test
-    fun init_noRoles_stopsLoadingWithoutSettings() = runTest(testDispatcher) {
+    fun loadTeams_noRoles_stopsLoadingWithoutSettings() = runTest(testDispatcher) {
         teamRepo.getMyRolesResult = Result.success(UserRoles())
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.state.value.teams shouldHaveSize 0
         vm.state.value.selectedTeamId shouldBe null
@@ -122,25 +124,129 @@ class NotificationSettingsViewModelTest {
     }
 
     @Test
-    fun init_rolesFailure_surfacesError() = runTest(testDispatcher) {
+    fun loadTeams_rolesFailure_surfacesError() = runTest(testDispatcher) {
         teamRepo.getMyRolesResult = Result.failure(RuntimeException("401"))
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.state.value.error shouldBe "401"
         vm.state.value.isLoading shouldBe false
     }
 
     @Test
-    fun init_settingsFailure_surfacesError() = runTest(testDispatcher) {
+    fun loadTeams_settingsFailure_surfacesError() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
         notificationRepo.settingsByTeam["t1"] = Result.failure(RuntimeException("500"))
 
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.state.value.error shouldBe "500"
         vm.state.value.settings shouldBe null
         vm.state.value.isLoading shouldBe false
+    }
+
+    @Test
+    fun constructor_doesNotLoad() = runTest(testDispatcher) {
+        givenRoles(TeamRoleEntry("t1", "c1", "coach"))
+
+        val vm = makeViewModel()
+
+        teamRepo.getMyRolesCalls shouldBe 0
+        vm.state.value.teams shouldHaveSize 0
+    }
+
+    // endregion
+
+    // region reload
+
+    @Test
+    fun loadTeams_afterJoiningTeam_showsTeamAndSettings() = runTest(testDispatcher) {
+        teamRepo.getMyRolesResult = Result.success(UserRoles())
+        val vm = makeLoadedViewModel()
+        vm.state.value.teams shouldHaveSize 0
+
+        givenRoles(TeamRoleEntry("t1", "c1", "coach"))
+        vm.loadTeams()
+
+        val state = vm.state.value
+        state.teams.map { it.teamId } shouldBe listOf("t1")
+        state.selectedTeamId shouldBe "t1"
+        state.settings?.teamId shouldBe "t1"
+        state.isCoach shouldBe true
+        state.isLoading shouldBe false
+    }
+
+    @Test
+    fun loadTeams_retryAfterRolesFailure_clearsErrorAndLoads() = runTest(testDispatcher) {
+        teamRepo.getMyRolesResult = Result.failure(RuntimeException("offline"))
+        val vm = makeLoadedViewModel()
+        vm.state.value.error shouldBe "offline"
+
+        givenRoles(TeamRoleEntry("t1", "c1", "player"))
+        vm.loadTeams()
+
+        vm.state.value.error shouldBe null
+        vm.state.value.settings?.teamId shouldBe "t1"
+    }
+
+    @Test
+    fun loadTeams_reload_keepsSelectedTeamWhenStillMember() = runTest(testDispatcher) {
+        givenRoles(
+            TeamRoleEntry("t1", "c1", "player"),
+            TeamRoleEntry("t2", "c1", "player")
+        )
+        val vm = makeLoadedViewModel()
+        vm.selectTeam("t2")
+
+        vm.loadTeams()
+
+        vm.state.value.selectedTeamId shouldBe "t2"
+        vm.state.value.settings?.teamId shouldBe "t2"
+    }
+
+    @Test
+    fun loadTeams_reload_selectsFirstTeamWhenSelectedTeamGone() = runTest(testDispatcher) {
+        givenRoles(
+            TeamRoleEntry("t1", "c1", "player"),
+            TeamRoleEntry("t2", "c1", "player")
+        )
+        val vm = makeLoadedViewModel()
+        vm.selectTeam("t2")
+
+        givenRoles(TeamRoleEntry("t1", "c1", "player"))
+        vm.loadTeams()
+
+        vm.state.value.selectedTeamId shouldBe "t1"
+        vm.state.value.settings?.teamId shouldBe "t1"
+    }
+
+    @Test
+    fun loadTeams_reload_afterLeavingAllTeams_clearsSettings() = runTest(testDispatcher) {
+        givenRoles(TeamRoleEntry("t1", "c1", "player"))
+        val vm = makeLoadedViewModel()
+
+        teamRepo.getMyRolesResult = Result.success(UserRoles())
+        vm.loadTeams()
+
+        vm.state.value.teams shouldHaveSize 0
+        vm.state.value.selectedTeamId shouldBe null
+        vm.state.value.settings shouldBe null
+    }
+
+    @Test
+    fun selectTeam_afterSettingsFailure_clearsError() = runTest(testDispatcher) {
+        givenRoles(
+            TeamRoleEntry("t1", "c1", "player"),
+            TeamRoleEntry("t2", "c1", "player")
+        )
+        notificationRepo.settingsByTeam["t1"] = Result.failure(RuntimeException("500"))
+        val vm = makeLoadedViewModel()
+        vm.state.value.error shouldBe "500"
+
+        vm.selectTeam("t2")
+
+        vm.state.value.error shouldBe null
+        vm.state.value.settings?.teamId shouldBe "t2"
     }
 
     // endregion
@@ -154,7 +260,7 @@ class NotificationSettingsViewModelTest {
             TeamRoleEntry("t2", "c1", "coach")
         )
         notificationRepo.settingsByTeam["t2"] = Result.success(settings("t2", eventsNew = false))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.selectTeam("t2")
 
@@ -167,7 +273,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun selectTeam_unknownTeam_isIgnored() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.selectTeam("nope")
 
@@ -182,7 +288,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun updateSetting_appliesOptimisticallyThenPersistsAfterDebounce() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.updateSetting("eventsNew", false)
 
@@ -199,7 +305,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun updateSetting_mapsEachFieldToItsRequestField() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "coach"))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.updateSetting("eventsEdit", false); advanceUntilIdle()
         vm.updateSetting("eventsCancel", false); advanceUntilIdle()
@@ -228,7 +334,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun updateSetting_sameFieldTwiceWithinDebounce_sendsOnlyLastValue() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.updateSetting("eventsNew", false)
         advanceTimeBy(100)
@@ -243,7 +349,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun updateSetting_differentFieldsWithinDebounce_persistsBoth() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.updateSetting("eventsNew", false)
         advanceTimeBy(100)
@@ -259,7 +365,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun updateSetting_failure_revertsAndSurfacesError() = runTest(testDispatcher) {
         givenRoles(TeamRoleEntry("t1", "c1", "player"))
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
         notificationRepo.updateSettingsResult = Result.failure(RuntimeException("500"))
 
         vm.updateSetting("eventsNew", false)
@@ -272,7 +378,7 @@ class NotificationSettingsViewModelTest {
     @Test
     fun updateSetting_beforeSettingsLoaded_doesNothing() = runTest(testDispatcher) {
         teamRepo.getMyRolesResult = Result.success(UserRoles())
-        val vm = makeViewModel()
+        val vm = makeLoadedViewModel()
 
         vm.updateSetting("eventsNew", false)
         advanceUntilIdle()

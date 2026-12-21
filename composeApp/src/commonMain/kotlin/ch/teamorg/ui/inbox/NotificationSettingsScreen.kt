@@ -28,6 +28,9 @@ fun NotificationSettingsScreen(
     val state by viewModel.state.collectAsState()
     var showReminderPicker by remember { mutableStateOf(false) }
 
+    // Reload on every visit: the ViewModel outlives the screen, and team membership may have changed.
+    LaunchedEffect(Unit) { viewModel.loadTeams() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -54,7 +57,7 @@ fun NotificationSettingsScreen(
             )
         }
     ) { padding ->
-        if (state.isLoading) {
+        if (state.isLoading && state.teams.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentAlignment = Alignment.Center
@@ -72,6 +75,18 @@ fun NotificationSettingsScreen(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val error = state.error
+            if (error != null) {
+                LoadErrorMessage(message = error, onRetry = viewModel::loadTeams)
+            } else if (state.teams.isEmpty()) {
+                Text(
+                    text = "You're not part of a team yet. Notification settings appear once you join one.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp).testTag("txt_settings_no_team")
+                )
+            }
+
             // Team picker
             if (state.teams.isNotEmpty()) {
                 LazyRow(
@@ -175,6 +190,24 @@ fun NotificationSettingsScreen(
                 onRemove = null,
                 onDismiss = { showReminderPicker = false }
             )
+        }
+    }
+}
+
+@Composable
+private fun LoadErrorMessage(message: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("txt_settings_error")
+        )
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("btn_settings_retry")) {
+            Text("Retry")
         }
     }
 }
