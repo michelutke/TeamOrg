@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import ch.teamorg.domain.ClubUser
 import ch.teamorg.domain.Team
 import ch.teamorg.domain.TeamRoleRef
+import ch.teamorg.ui.components.BottomBarClearance
 import ch.teamorg.ui.components.TeamorgLoader
 import ch.teamorg.ui.theme.PillShape
 import ch.teamorg.ui.theme.extendedColors
@@ -111,7 +112,8 @@ fun ClubMembersScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // The floating bottom bar is drawn over this screen, so lift snackbars above it
+        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = BottomBarClearance)) },
         topBar = {
             TopAppBar(
                 title = {

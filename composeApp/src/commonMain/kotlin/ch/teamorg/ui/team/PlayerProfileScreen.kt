@@ -27,6 +27,7 @@ import ch.teamorg.domain.AbwesenheitRule
 import ch.teamorg.ui.attendance.AbsenceCard
 import ch.teamorg.ui.attendance.AddAbsenceSheet
 import ch.teamorg.ui.attendance.AttendanceStatsBar
+import ch.teamorg.ui.components.BottomBarClearance
 import ch.teamorg.ui.components.DeleteAccountDialog
 import ch.teamorg.ui.components.TeamorgLoader
 import ch.teamorg.ui.theme.PillShape
@@ -138,7 +139,7 @@ fun PlayerProfileScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            Spacer(Modifier.height(80.dp))
+                            Spacer(Modifier.height(BottomBarClearance))
                         }
                     }
                 }
@@ -496,8 +497,8 @@ fun PlayerProfileScreen(
                             Spacer(Modifier.height(16.dp))
                         }
 
-                        // Bottom padding for FAB
-                        Spacer(Modifier.height(80.dp))
+                        // The last button must end above the floating bottom bar and the absence FAB
+                        Spacer(Modifier.height(if (isNavProfile) BottomBarClearance + 72.dp else 80.dp))
                     }
                 }
             }
