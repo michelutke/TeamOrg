@@ -1,5 +1,6 @@
 import { dev } from '$app/environment';
 import type { Cookies } from '@sveltejs/kit';
+import { clearImpersonationCookies } from './impersonation-cookies';
 
 const API_BASE = process.env.API_URL || 'http://localhost:8080';
 
@@ -173,14 +174,19 @@ export async function register(
 	return { success: true, user, token: data.token };
 }
 
-export async function getSession(cookies: Cookies): Promise<UserInfo | null> {
-	const token = readToken(cookies);
-	if (!token) return null;
+/** Resolves a raw token to its user, or null when the token is invalid or the API is unreachable. */
+export async function getSessionForToken(token: string): Promise<UserInfo | null> {
 	try {
 		return await resolveUser(token);
 	} catch {
 		return null;
 	}
+}
+
+export async function getSession(cookies: Cookies): Promise<UserInfo | null> {
+	const token = readToken(cookies);
+	if (!token) return null;
+	return getSessionForToken(token);
 }
 
 export function getToken(cookies: Cookies): string | null {
@@ -190,6 +196,7 @@ export function getToken(cookies: Cookies): string | null {
 export function logout(cookies: Cookies): void {
 	cookies.delete(SESSION_COOKIE, { path: '/' });
 	cookies.delete(LEGACY_SESSION_COOKIE, { path: '/' });
+	clearImpersonationCookies(cookies);
 }
 
 /** Role-based landing path for a freshly authenticated user.

@@ -26,6 +26,7 @@ Every self-serve signup creates a **Club** row with `kind ∈ {club, team}`. A "
 
 ### Club states
 - `clubs.status`: `pending` (created, card not yet confirmed; purged after 48h unless a subscription exists) → `active`.
+  Pending clubs are read-only: `requireClubWritable` answers 402 on writes, and the web manage UI redirects to the billing page until the card is confirmed.
 - `clubs.billingStatus`: `active` → `past_due` (payment failed, retrying) → `frozen` (dunning exhausted / subscription canceled). Recovery **only** via a paid invoice (`invoice.paid` webhook) — re-entering a card alone never unfreezes.
 - `clubs.billingMode`: `stripe` (self-serve) | `manual` (support-managed, all legacy clubs) | `free`.
 - **Frozen enforcement**: every club/team/event/invite/subgroup/attendance **mutation** returns `402` for frozen clubs (role checks run first — no billing-state leak to non-members). Reads always work. Exempt: billing endpoints, convert, invite redeem, leaving a team, own-profile edits, invite deactivation, admin routes.

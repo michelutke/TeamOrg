@@ -11,6 +11,7 @@ data class Club(
     val logoUrl: String?,
     val billingStatus: String,
     val billingMode: String,
+    val status: String,
     val createdAt: String,
     val updatedAt: String
 )

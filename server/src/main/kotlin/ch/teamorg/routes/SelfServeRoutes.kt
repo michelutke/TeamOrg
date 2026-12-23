@@ -106,6 +106,10 @@ fun Route.selfServeRoutes() {
                     ?: return@authenticateUser call.respond(HttpStatusCode.NotFound, "No billing record for club")
 
                 val si = stripeService.getSetupIntent(request.setupIntentId)
+                    ?: return@authenticateUser call.respond(HttpStatusCode.BadRequest, "Invalid setup intent")
+                if (si.customerId != billing.stripeCustomerId) {
+                    return@authenticateUser call.respond(HttpStatusCode.Forbidden, "Setup intent does not belong to this club")
+                }
                 if (si.status != "succeeded" || si.paymentMethodId == null) {
                     return@authenticateUser call.respond(HttpStatusCode.PaymentRequired, "Card setup not completed")
                 }
@@ -127,6 +131,10 @@ fun Route.selfServeRoutes() {
                     // recovery from frozen/past_due happens exclusively via the invoice.paid Stripe
                     // webhook, not via re-confirming card setup.
                     billingRepository.activate(clubId, null, card)
+                    // Heals a first confirm that crashed after activate() but before setStatus().
+                    if (clubRepository.findById(clubId)?.status == "pending") {
+                        clubRepository.setStatus(clubId, "active")
+                    }
                 }
                 call.respond(HttpStatusCode.OK, BillingConfirmResponse("active"))
             }

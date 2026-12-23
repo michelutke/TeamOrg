@@ -78,4 +78,42 @@ class NdsRulesAndCsvTest {
         val line = csv.removePrefix("﻿").split("\r\n")[1]
         assertTrue(line.endsWith("\"Halle; \"\"A\"\"\";"))
     }
+
+    private fun ortCell(ort: String): String {
+        val csv = NdsCsvWriter.aktivitaeten(
+            listOf(AktivitaetRow("Training", LocalDate.of(2026, 8, 3), LocalTime.of(18, 0), 90, ort))
+        )
+        val line = csv.removePrefix("\uFEFF").removeSuffix("\r\n").split("\r\n")[1]
+        return line.removePrefix("Training;03.08.2026;18:00;90;").removeSuffix(";")
+    }
+
+    @Test
+    fun `csv neutralizes formula injection in location`() {
+        assertEquals("'=cmd|' /C calc'!A0", ortCell("=cmd|' /C calc'!A0"))
+        assertEquals("'=2+5", ortCell("=2+5"))
+        assertEquals("'+1+1", ortCell("+1+1"))
+        assertEquals("'@SUM(1,1)", ortCell("@SUM(1,1)"))
+        assertEquals("'-2+3", ortCell("-2+3"))
+        assertEquals("'\t=1+1", ortCell("\t=1+1"))
+        assertEquals(
+            "\"'=HYPERLINK(\"\"https://attacker.example/pwn\"\",\"\"Klick mich\"\")\"",
+            ortCell("=HYPERLINK(\"https://attacker.example/pwn\",\"Klick mich\")")
+        )
+    }
+
+    @Test
+    fun `csv leaves normal location unchanged`() {
+        assertEquals("Sporthalle Nord", ortCell("Sporthalle Nord"))
+    }
+
+    @Test
+    fun `awk csv neutralizes formula injection in location`() {
+        val eventId = java.util.UUID.randomUUID()
+        val rowByEvent = mapOf(eventId to AktivitaetRow("Training", LocalDate.of(2026, 8, 3), LocalTime.of(18, 0), 90, "=2+5"))
+        val csv = NdsCsvWriter.awk(
+            listOf(ch.teamorg.domain.repositories.ExportAttendance(eventId, "123456789", "Teilnehmer/in", "Müller", "Lara")),
+            rowByEvent
+        )
+        assertEquals("123456789;Teilnehmer/in;03.08.2026;Training;18:00;90;'=2+5", csv.removePrefix("\uFEFF").split("\r\n")[1])
+    }
 }

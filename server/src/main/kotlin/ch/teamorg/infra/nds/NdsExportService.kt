@@ -184,9 +184,15 @@ object NdsCsvWriter {
         return sb.toString()
     }
 
-    /** RFC-4180-ish quoting for `;`-separated values. */
-    private fun escape(value: String): String {
-        if (value.isEmpty()) return value
+    private val FORMULA_TRIGGERS = setOf('=', '+', '-', '@', '\t', '\r', '\n')
+
+    /**
+     * RFC-4180-ish quoting for `;`-separated values. Values that spreadsheets would evaluate as a
+     * formula (CSV injection) are prefixed with `'` so they are shown as plain text.
+     */
+    private fun escape(raw: String): String {
+        if (raw.isEmpty()) return raw
+        val value = if (raw.first() in FORMULA_TRIGGERS) "'$raw" else raw
         val needsQuote = value.contains(SEP) || value.contains('"') || value.contains('\n') || value.contains('\r')
         return if (needsQuote) "\"" + value.replace("\"", "\"\"") + "\"" else value
     }

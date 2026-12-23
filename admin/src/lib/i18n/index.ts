@@ -433,6 +433,9 @@ export interface Dict {
 		statusActive: string;
 		statusPastDue: string;
 		statusFrozen: string;
+		statusPending: string;
+		pendingBanner: string;
+		addCard: string;
 		frozenBanner: string;
 		frozenBannerCta: string;
 		pastDueBanner: string;
@@ -872,6 +875,10 @@ const de: Dict = {
 		statusActive: 'Aktiv',
 		statusPastDue: 'Zahlung überfällig',
 		statusFrozen: 'Gesperrt',
+		statusPending: 'Einrichtung offen',
+		pendingBanner:
+			'Die Einrichtung ist nicht abgeschlossen. Hinterlege eine Zahlungsmethode, um den Verein zu aktivieren.',
+		addCard: 'Zahlungsmethode hinzufügen',
 		frozenBanner: 'Dieser Verein ist wegen einer überfälligen Zahlung gesperrt.',
 		frozenBannerCta: 'Zahlungsmethode aktualisieren',
 		pastDueBanner:
@@ -1312,6 +1319,9 @@ const en: Dict = {
 		statusActive: 'Active',
 		statusPastDue: 'Past due',
 		statusFrozen: 'Frozen',
+		statusPending: 'Setup incomplete',
+		pendingBanner: 'Setup is not completed. Add a payment method to activate this club.',
+		addCard: 'Add payment method',
 		frozenBanner: 'This club is frozen due to a past-due payment.',
 		frozenBannerCta: 'Update payment method',
 		pastDueBanner: 'Payment for this club is past due. Please update your payment method soon.'
