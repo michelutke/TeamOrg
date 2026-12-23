@@ -93,9 +93,13 @@ kotlin {
     }
 }
 
-// kotlinx-datetime 0.7.x typealiases cause Kotlin/Native IR ClassCastException with CMP 1.10.1
+// kotlinx-datetime 0.7.x typealiases cause Kotlin/Native IR ClassCastException with CMP 1.10.1,
+// while material3 1.9 is compiled against 0.7.1 and calls toLocalDateTime(kotlin.time.Instant).
+// Forcing plain 0.6.1 drops that function and crashes iOS at runtime with IrLinkageError
+// (Sentry TEAMORG-MOBILE-4). The 0.6.x-compat build keeps the 0.6 kotlinx.datetime.Instant API
+// and also ships the 0.7 functions on kotlin.time.Instant, so both callers link.
 configurations.all {
-    resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")
+    resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1-0.6.x-compat")
 }
 
 // Resolve SENTRY_DSN from (in order): env var, local.properties. Empty disables crash reporting.

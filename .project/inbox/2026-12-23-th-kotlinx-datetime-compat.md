@@ -1,0 +1,1 @@
+iOS pins kotlinx-datetime to 0.7.1-0.6.x-compat (composeApp/build.gradle.kts), not plain 0.6.1: material3 1.9 calls toLocalDateTime(kotlin.time.Instant), and plain 0.6.1 crashed iOS with IrLinkageError (Sentry TEAMORG-MOBILE-4). DatetimeLinkageTest guards it.
