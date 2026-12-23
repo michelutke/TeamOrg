@@ -34,6 +34,12 @@ import androidx.compose.ui.unit.dp
 import ch.teamorg.navigation.Screen
 import ch.teamorg.ui.theme.PillShape
 
+/**
+ * Space content needs at the bottom of the screen to stay clear of [TeamorgBottomBar],
+ * which floats over the content (36dp bottom margin plus a 68dp pill, plus a small gap).
+ */
+val BottomBarClearance = 112.dp
+
 // Zenith-style floating bottom toolbar: primaryContainer pill, selected item
 // expands to filled primary pill with icon + label, unselected icon only.
 @Composable

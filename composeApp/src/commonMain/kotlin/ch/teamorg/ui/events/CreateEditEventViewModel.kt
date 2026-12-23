@@ -21,6 +21,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toDeprecatedInstant
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
@@ -262,10 +263,10 @@ class CreateEditEventViewModel(
             _state.update { it.copy(isSaving = true, saveError = null) }
             val s = _state.value
             val tz = TimeZone.currentSystemDefault()
-            val startInstant = LocalDateTime(s.startDate, s.startTime).toInstant(tz)
-            val endInstant = LocalDateTime(s.endDate, s.endTime).toInstant(tz)
+            val startInstant = LocalDateTime(s.startDate, s.startTime).toInstant(tz).toDeprecatedInstant()
+            val endInstant = LocalDateTime(s.endDate, s.endTime).toInstant(tz).toDeprecatedInstant()
             val meetupInstant = if (s.meetupEnabled) {
-                LocalDateTime(s.startDate, s.meetupTime).toInstant(tz)
+                LocalDateTime(s.startDate, s.meetupTime).toInstant(tz).toDeprecatedInstant()
             } else null
 
             if (s.isEditMode && s.editEventId != null) {
@@ -342,8 +343,8 @@ class CreateEditEventViewModel(
         }
 
         val tz = TimeZone.currentSystemDefault()
-        val startInstant = LocalDateTime(s.startDate, s.startTime).toInstant(tz)
-        val endInstant = LocalDateTime(s.endDate, s.endTime).toInstant(tz)
+        val startInstant = LocalDateTime(s.startDate, s.startTime).toInstant(tz).toDeprecatedInstant()
+        val endInstant = LocalDateTime(s.endDate, s.endTime).toInstant(tz).toDeprecatedInstant()
         if (endInstant <= startInstant) {
             _state.update { it.copy(endTimeError = "End time must be after start time") }
             valid = false
